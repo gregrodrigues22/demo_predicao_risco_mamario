@@ -40,7 +40,7 @@ _legado/                  clone do app antigo, só consulta (fora do git)
 | Base de treino original | não está neste projeto | sim | não acessa |
 
 ## Deploy
-VM, como o app antigo. Receita em `docs/deploy_vm.md` (nginx + systemd, `reflex run --env prod`). Deploy é sempre do Greg ou com o ok dele.
+VM compartilhada `vm-apps-sp`, em Docker publicado só em `127.0.0.1:3021`, atrás do Caddy do sistema (padrão dos outros apps da VM). Imagem em `Dockerfile` (frontend compilado no build, Granian serve tudo numa porta), compose e bloco do Caddy em `deploy/`, roteiro em `docs/deploy_vm.md`. Ao atualizar o Reflex, conferir as variáveis internas `__REFLEX_*` do `Dockerfile`. Deploy é sempre do Greg ou com o ok dele.
 
 ## Regras deste projeto
 - Nunca fazer commit ou push no repositório antigo (`_legado/`).

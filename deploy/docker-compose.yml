@@ -1,0 +1,32 @@
+# Roda na VM (vm-apps-sp), a partir de um clone do repositório. Dentro da pasta deploy/:
+#
+#   docker compose up -d --build
+#
+# Sobe só o app, em 127.0.0.1:3021. O Caddy do sistema da VM faz o HTTPS
+# (bloco em Caddyfile.host.exemplo). Roteiro completo em docs/deploy_vm.md.
+services:
+  app:
+    build:
+      context: ..
+    image: risco-mamario:local
+    restart: unless-stopped
+    # Publicada só no loopback: o proxy da própria VM alcança, a internet não.
+    ports:
+      - "127.0.0.1:3021:8000"
+    # Teto de memória: se o app vazar memória, só ele reinicia; os outros apps da VM seguem no ar.
+    # Medido em teste: cerca de 245 MiB com o modelo carregado e sessões abertas.
+    mem_limit: 768m
+    # Disco somente leitura. Graváveis, em memória: /tmp, o estado das sessões (.states)
+    # e o marcador de páginas do Reflex (.web/backend). uid 10001 = usuário "app" da imagem.
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.states:uid=10001,gid=10001
+      - /app/.web/backend:uid=10001,gid=10001
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }

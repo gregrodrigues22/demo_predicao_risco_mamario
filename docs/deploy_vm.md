@@ -1,80 +1,121 @@
-# Deploy em VM (Linux)
+# Deploy na vm-apps-sp (Docker + Caddy)
 
-Receita para trocar o `streamlit run app.py` da VM pelo app Reflex. O comando de produção (`reflex run --env prod --single-port`) foi testado localmente: página, navegação e predição funcionando numa porta só. As partes de systemd e nginx seguem a documentação dessas ferramentas e não foram testadas numa VM. Deploy é sempre do Greg.
+O app roda na VM compartilhada `vm-apps-sp` (Google Cloud, projeto `escolap2p`, São Paulo, IP 34.151.222.244), no mesmo padrão dos outros apps de lá:
 
-## 1. Preparar (uma vez)
+- o **Caddy do sistema** (`/etc/caddy/Caddyfile`) faz o HTTPS e encaminha para o app;
+- o app roda em **Docker**, publicado só no loopback, em `127.0.0.1:3021`;
+- o código fica em `~/app/demo_predicao_risco_mamario`, e o compose em `deploy/docker-compose.yml`.
+
+Deploy e qualquer mudança em produção são sempre do Greg, ou com o ok dele.
+
+## Como a imagem funciona
+
+O `Dockerfile` tem dois estágios. O primeiro instala o Reflex, baixa Bun/Node e compila o frontend (`reflex export --frontend-only`). O segundo tem só Python, o app, o modelo e os arquivos estáticos já compilados: o backend (Granian) serve frontend, API e WebSocket na porta 8000 do contêiner, sem Node rodando. O compose publica essa porta em `127.0.0.1:3021`.
+
+O frontend é compilado com `REFLEX_API_URL=http://localhost:3021`. No navegador, o Reflex troca `localhost` pelo domínio da página e, quando a página está em HTTPS, passa a usar `https`/`wss` e descarta a porta. Por isso a mesma imagem funciona no túnel SSH (`http://localhost:3021`) e no domínio (`https://app-predicaolesaomamaria...`), sem recompilar.
+
+Duas variáveis internas do Reflex 0.11 ficam no `Dockerfile`: `__REFLEX_SKIP_COMPILE=true` (não recompila as páginas ao subir) e `__REFLEX_MOUNT_FRONTEND_COMPILED_APP=true` (o backend serve o frontend compilado). O Reflex está fixado em `requirements.txt`; **ao atualizá-lo, conferir se esses nomes continuam valendo** (sintoma de que mudaram: `/ping` responde, mas `/` dá 404 ou o contêiner tenta gravar em `.web/styles`).
+
+Restrições do contêiner (`deploy/docker-compose.yml`): usuário sem privilégios (uid 10001), disco somente leitura, `cap_drop: ALL`, `no-new-privileges`, teto de memória de 768 MB e rotação de log. Graváveis, em memória: `/tmp`, `/app/.states` (estado das sessões) e `/app/.web/backend` (marcador de páginas do Reflex). Um worker só, porque sem Redis o estado das sessões fica no processo.
+
+Testado localmente com o mesmo compose: saudável em cerca de 20 s, `/ping` responde `"pong"`, predição na tela igual ao núcleo (48,7% para mulher de 50 anos sem fatores; 44,3% com história familiar de câncer de mama), página de explicação e aviso fixo presentes, sem erros no console. Memória: cerca de 245 MB parado e com 15 sessões simultâneas.
+
+## Roteiro (um passo por vez)
+
+Os comandos rodam no terminal da VM aberto pelo botão **SSH** do console do Google Cloud, salvo onde indicado.
+
+### 1. Clonar o repositório
+
+O repositório é público, então o clone por HTTPS não precisa de chave nenhuma. Não usar a chave pessoal `id_github_heor` da VM.
+
 ```bash
-sudo apt-get update && sudo apt-get install -y python3-venv python3-pip unzip curl nginx
-# usuário próprio, com pasta pessoal gravável (o Reflex guarda Node/Bun em ~/.local/share/reflex)
-sudo useradd -r -m -d /home/reflex -s /bin/bash reflex
-sudo git clone https://github.com/gregrodrigues22/demo_predicao_risco_mamario.git /opt/demo_predicao_risco_mamario
-sudo chown -R reflex:reflex /opt/demo_predicao_risco_mamario
-sudo -u reflex -H bash -c 'cd /opt/demo_predicao_risco_mamario && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt'
+mkdir -p ~/app && git clone https://github.com/gregrodrigues22/demo_predicao_risco_mamario.git ~/app/demo_predicao_risco_mamario
 ```
+Saída esperada: `Cloning into ...` e `done`. Para atualizar depois: `git -C ~/app/demo_predicao_risco_mamario pull`.
 
-## 2. Testar à mão (como o usuário reflex)
+> Se o repositório virar privado: gerar uma deploy key só dele, somente leitura (`ssh-keygen -t ed25519 -f ~/.ssh/deploy_mamario -N ""`, cadastrar a `.pub` em Settings > Deploy keys do repo, `Host github-mamario` no `~/.ssh/config` com `IdentityFile ~/.ssh/deploy_mamario`) e clonar com `git@github-mamario:gregrodrigues22/demo_predicao_risco_mamario.git`.
+
+### 2. Conferir a porta e a memória livre
+
 ```bash
-sudo -u reflex -H bash -c 'cd /opt/demo_predicao_risco_mamario && .venv/bin/reflex run --env prod --single-port --frontend-port 8000'
-# em outro terminal: curl -s localhost:8000/ping  ->  "pong"
+ss -ltnp | grep -E ':3021\b' || echo "porta 3021 livre"; free -m
 ```
-A primeira execução baixa Node/Bun para a pasta do usuário `reflex` e gera o build de produção (aqui levou menos de 1 minuto; numa VM pequena pode demorar mais). Frontend, backend e WebSocket ficam todos na porta 8000.
+Saída esperada: `porta 3021 livre` e a tabela de memória (a coluna `available` precisa ter folga para os 768 MB do teto).
 
-## 3. Serviço systemd
-`/etc/systemd/system/risco-mamario.service`:
-```ini
-[Unit]
-Description=Demo Predição de Risco Mamário (Reflex)
-After=network.target
+### 3. Construir e subir
 
-[Service]
-User=reflex
-WorkingDirectory=/opt/demo_predicao_risco_mamario
-Environment=PATH=/opt/demo_predicao_risco_mamario/.venv/bin:/usr/bin:/bin
-Environment=HOME=/home/reflex
-ExecStart=/opt/demo_predicao_risco_mamario/.venv/bin/reflex run --env prod --single-port --frontend-port 8000
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
 ```bash
-sudo systemctl daemon-reload && sudo systemctl enable --now risco-mamario
-sudo systemctl status risco-mamario
+cd ~/app/demo_predicao_risco_mamario/deploy && docker compose up -d --build
 ```
+A primeira construção leva alguns minutos (baixa Python, Bun e os pacotes do frontend). Saída esperada no fim: `Container deploy-app-1 Started`.
 
-## 4. nginx (com WebSocket)
-`/etc/nginx/sites-available/risco-mamario`:
-```nginx
-server {
-    listen 80;
-    server_name SEU_DOMINIO;
+### 4. Saúde e memória
 
-    location / {
-        proxy_pass http://127.0.0.1:8000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 86400;
-    }
-}
-```
 ```bash
-sudo ln -s /etc/nginx/sites-available/risco-mamario /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-# HTTPS: sudo apt-get install -y certbot python3-certbot-nginx && sudo certbot --nginx -d SEU_DOMINIO
+sleep 30; curl -s http://127.0.0.1:3021/ping; echo; docker ps --filter name=deploy-app --format '{{.Status}}'; docker stats --no-stream deploy-app-1
 ```
-Sem as linhas `Upgrade`/`Connection`, a página abre mas o resultado não atualiza ao marcar fatores (o Reflex conversa com o backend por WebSocket).
+Saída esperada: `"pong"`, `Up ... (healthy)` e uso de memória perto de 250 MiB / 768 MiB.
 
-## 5. Atualizar depois
+Se algo falhar: `docker compose logs --tail 50`.
+
+### 5. (Opcional) Ver a tela antes de trocar o DNS
+
+No Git Bash do computador, com o `gcloud` instalado e logado:
+
 ```bash
-cd /opt/demo_predicao_risco_mamario && sudo -u reflex git pull
-sudo -u reflex .venv/bin/pip install -r requirements.txt
-sudo systemctl restart risco-mamario
+gcloud compute ssh vm-apps-sp --project escolap2p --zone ZONA_DA_VM -- -L 3021:127.0.0.1:3021
 ```
+Com essa janela aberta, abrir `http://localhost:3021` no navegador. Mulher de 50 anos sem fatores deve dar 48,7%.
 
-## Observações
-- Memória (estimativa, não medida): o modelo ONNX tem 14,9 MB no disco e o build do frontend usa Node; eu partiria de 2 GB de RAM e reduziria se o monitoramento mostrar folga.
-- Se a VM antiga for reaproveitada, pare o serviço do Streamlit antes de liberar a porta.
+### 6. Baixar o TTL do registro A
+
+No painel de DNS do domínio `patients2python.com.br`, baixar o TTL do registro `app-predicaolesaomamaria` para 300 s e esperar o TTL antigo expirar antes do passo 8. Isso encurta o tempo de uma eventual volta.
+
+### 7. Acrescentar o bloco no Caddy
+
+Copiar o bloco de `deploy/Caddyfile.host.exemplo` para o fim do `/etc/caddy/Caddyfile`:
+
+```bash
+sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-$(date +%F) && sed -n '/^app-predicaolesaomamaria/,$p' ~/app/demo_predicao_risco_mamario/deploy/Caddyfile.host.exemplo | sudo tee -a /etc/caddy/Caddyfile >/dev/null
+```
+Depois validar e recarregar:
+```bash
+sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+```
+Saída esperada: `Valid configuration`. O reload não afeta os outros apps. Enquanto o DNS ainda aponta para a VM de Iowa, o Caddy só tenta o certificado e registra falha no log; isso é esperado e se resolve sozinho no passo 8.
+
+Se o app for embutido em iframe no site da P2P, trocar `X-Frame-Options DENY` por uma política `Content-Security-Policy frame-ancestors` com o domínio do site.
+
+### 8. Virar o DNS
+
+No painel de DNS, trocar o registro A de `app-predicaolesaomamaria` para `34.151.222.244`. Acompanhar:
+
+```bash
+dig +short app-predicaolesaomamaria.patients2python.com.br
+```
+Saída esperada: `34.151.222.244`. Então, na VM:
+```bash
+sudo journalctl -u caddy -f
+```
+Esperar a linha de certificado obtido (`certificate obtained successfully`) e abrir `https://app-predicaolesaomamaria.patients2python.com.br`. Conferir a predição (48,7%) e trocar um fator (o resultado muda na hora; se não mudar, o WebSocket não passou).
+
+### 9. Desligar o app antigo (só depois do passo 8 funcionar)
+
+Na VM de Iowa `instance-20250820-172849`:
+```bash
+sudo systemctl disable --now streamlit-mamario
+```
+Não mexer em mais nada nessa VM (nginx, certbot e outros serviços continuam como estão).
+
+## Volta (rollback)
+
+1. Na VM de Iowa: `sudo systemctl enable --now streamlit-mamario`.
+2. No DNS, apontar o registro A de volta para a VM de Iowa.
+3. Na vm-apps-sp, se quiser liberar memória: `cd ~/app/demo_predicao_risco_mamario/deploy && docker compose down`.
+
+## Atualizar o app
+
+```bash
+cd ~/app/demo_predicao_risco_mamario && git pull && cd deploy && docker compose up -d --build
+```
+O contêiner antigo só é trocado quando a imagem nova termina de construir; a troca leva cerca de 20 s, e as sessões abertas reconectam sozinhas.

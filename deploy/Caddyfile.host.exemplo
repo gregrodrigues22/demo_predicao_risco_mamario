@@ -1,0 +1,25 @@
+# Bloco para o Caddy instalado no sistema da vm-apps-sp (fora do Docker).
+# Acrescentar ao /etc/caddy/Caddyfile, validar e recarregar:
+#   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# O app roda no Docker publicado só em 127.0.0.1:3021 (deploy/docker-compose.yml).
+# O Caddy emite o certificado HTTPS sozinho quando o DNS apontar para a VM.
+# O WebSocket do Reflex (/_event) passa pelo reverse_proxy sem configuração extra.
+app-predicaolesaomamaria.patients2python.com.br {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3021
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		# DENY impede que o app seja embutido em iframe. Trocar só se for embutir no site da P2P.
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# Não gravar IP em log de acesso (política de privacidade).
+	log {
+		output discard
+	}
+}
