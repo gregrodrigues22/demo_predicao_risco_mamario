@@ -4,6 +4,9 @@
 #
 # Sobe só o app, em 127.0.0.1:3021. O Caddy do sistema da VM faz o HTTPS
 # (bloco em Caddyfile.host.exemplo). Roteiro completo em docs/deploy_vm.md.
+# Nome fixo do projeto: sem ele o Compose usaria o nome da pasta ("deploy"), o mesmo do app de
+# diagnóstico da VM, e o "up" substituiria o contêiner dele (deploy-app-1).
+name: risco-mamario
 services:
   app:
     build:

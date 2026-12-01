@@ -47,12 +47,12 @@ Saída esperada: `porta 3021 livre` e a tabela de memória (a coluna `available`
 ```bash
 cd ~/app/demo_predicao_risco_mamario/deploy && docker compose up -d --build
 ```
-A primeira construção leva alguns minutos (baixa Python, Bun e os pacotes do frontend). Saída esperada no fim: `Container deploy-app-1 Started`.
+A primeira construção leva alguns minutos (baixa Python, Bun e os pacotes do frontend). Saída esperada no fim: `Container risco-mamario-app-1 Started`. O compose tem `name: risco-mamario`: sem isso, o projeto herdaria o nome da pasta (`deploy`), igual ao do app de diagnóstico, e o `up` substituiria o contêiner `deploy-app-1` dele.
 
 ### 4. Saúde e memória
 
 ```bash
-sleep 30; curl -s http://127.0.0.1:3021/ping; echo; docker ps --filter name=deploy-app --format '{{.Status}}'; docker stats --no-stream deploy-app-1
+sleep 30; curl -s http://127.0.0.1:3021/ping; echo; docker ps --filter name=risco-mamario --format '{{.Status}}'; docker stats --no-stream risco-mamario-app-1
 ```
 Saída esperada: `"pong"`, `Up ... (healthy)` e uso de memória perto de 250 MiB / 768 MiB.
 
