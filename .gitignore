@@ -1,0 +1,51 @@
+*.py[cod]
+.web
+.states
+# segredos
+.env
+.env.*
+!.env.example
+segredos.env
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+
+# dados (versionar só com pedido explícito, por arquivo, sem dado pessoal)
+data/
+dados/
+.dados_locais/
+*.csv
+*.parquet
+*.xlsx
+*.dbc
+*.db
+!exemplo/**/*.csv
+# referência de paridade gerada do app legado (só casos sintéticos)
+!tests/referencia_legado.csv
+
+# ambiente e gerados
+.venv/
+.venv*/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.web/
+.states/
+reflex.lock/
+.pytest_cache/
+*.log
+_tmp/
+_execucao/
+exemplo/_saidas/
+
+# pessoais do Claude
+CLAUDE.local.md
+.claude/settings.local.json
+
+# app legado clonado só para consulta e paridade (nunca versionar)
+_legado/
+
+# referências da marca P2P (fotos, documentos internos e PDF do design system): só local
+referencias/
+assets/external/

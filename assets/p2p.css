@@ -1,0 +1,50 @@
+/* Design system Patients2Python aplicado ao tema Radix.
+   Cores da marca (referencias/3 - Design System): #0F0F0F, #60605F, #4C5438,
+   #DBDBDB, #C4D84E, #FFFFFF. Tipografia da marca (NewScience / Bertioga Sans)
+   não é livre para web; usamos Archivo expandida nos títulos, Inter no texto
+   e JetBrains Mono nos rótulos técnicos, que lembram o "pixel" do logo. */
+:root {
+  --p2p-preto: #0F0F0F;
+  --p2p-grafite: #1A1A19;
+  --p2p-cinza: #60605F;
+  --p2p-oliva: #4C5438;
+  --p2p-claro: #DBDBDB;
+  --p2p-lima: #C4D84E;
+  --p2p-lima-escuro: #9DB02F;
+  --p2p-fundo: #F3F3EF;
+  --fonte-titulo: "Archivo", "Inter", system-ui, sans-serif;
+  --fonte-texto: "Inter", system-ui, sans-serif;
+  --fonte-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+.radix-themes {
+  --default-font-family: var(--fonte-texto);
+  --heading-font-family: var(--fonte-titulo);
+  --code-font-family: var(--fonte-mono);
+  --accent-9: #C4D84E;
+  --accent-10: #B3C73F;
+  --accent-contrast: #0F0F0F;
+  --accent-11: #4C5438;
+  --accent-12: #2E331F;
+  --accent-a3: rgba(196, 216, 78, 0.22);
+  --accent-a4: rgba(196, 216, 78, 0.32);
+  --accent-a5: rgba(196, 216, 78, 0.45);
+  --accent-a7: rgba(76, 84, 56, 0.55);
+  --accent-a8: rgba(76, 84, 56, 0.75);
+  --focus-8: #9DB02F;
+}
+body { background: var(--p2p-fundo); }
+.titulo-marca { font-family: var(--fonte-titulo); font-stretch: 125%; letter-spacing: -0.01em; }
+.rotulo-mono { font-family: var(--fonte-mono); text-transform: uppercase; letter-spacing: 0.08em; }
+.fundo-pixels {
+  background-color: var(--p2p-preto);
+  background-image:
+    linear-gradient(rgba(196, 216, 78, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(196, 216, 78, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.link-nav { color: #DBDBDB; text-decoration: none; padding: 6px 2px; border-bottom: 2px solid transparent; }
+.link-nav:hover { color: #FFFFFF; }
+.link-nav.ativo { color: #FFFFFF; border-bottom-color: var(--p2p-lima); }
+.cartao { background: #FFFFFF; border: 1px solid #E3E3DD; border-radius: 6px; }
+.markdown-p2p p, .markdown-p2p li { line-height: 1.65; color: #2A2A28; }
+.markdown-p2p strong { color: #0F0F0F; }
