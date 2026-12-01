@@ -67,9 +67,9 @@ gcloud compute ssh vm-apps-sp --project escolap2p --zone ZONA_DA_VM -- -L 3021:1
 ```
 Com essa janela aberta, abrir `http://localhost:3021` no navegador. Mulher de 50 anos sem fatores deve dar 48,7%.
 
-### 6. Baixar o TTL do registro A
+### 6. (Feito junto com o passo 8) TTL do registro A
 
-No painel de DNS do domínio `patients2python.com.br`, baixar o TTL do registro `app-predicaolesaomamaria` para 300 s e esperar o TTL antigo expirar antes do passo 8. Isso encurta o tempo de uma eventual volta.
+O registro tinha TTL de 14400 s (4 h). Em vez de baixar o TTL e esperar 4 h, o IP e o TTL (300 s) foram trocados na mesma edição, no passo 8: quem tinha o endereço antigo em cache seguiu indo para Iowa (ainda ligada) por até 4 h, e quem consultou depois já recebeu o IP novo com TTL curto, o que deixa um rollback valendo em 5 minutos.
 
 ### 7. Acrescentar o bloco no Caddy
 
@@ -82,35 +82,33 @@ Depois validar e recarregar:
 ```bash
 sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
-Saída esperada: `Valid configuration`. O reload não afeta os outros apps. Enquanto o DNS ainda aponta para a VM de Iowa, o Caddy só tenta o certificado e registra falha no log; isso é esperado e se resolve sozinho no passo 8.
+Saída esperada: `Valid configuration`. O reload não afeta os outros apps. Enquanto o DNS ainda aponta para a VM de Iowa, o Caddy tenta o certificado, o Let's Encrypt vê o IP antigo e recusa (`34.44.69.13: ... unauthorized`); isso é esperado, o Caddy tenta de novo sozinho a cada poucos minutos e resolve depois do passo 8.
 
 Se o app for embutido em iframe no site da P2P, trocar `X-Frame-Options DENY` por uma política `Content-Security-Policy frame-ancestors` com o domínio do site.
 
 ### 8. Virar o DNS
 
-No painel de DNS, trocar o registro A de `app-predicaolesaomamaria` para `34.151.222.244`. Acompanhar:
+No painel de DNS (editor de zona do `patients2python.com.br`), editar só a linha `app-predicaolesaomamaria`: TTL `300` e endereço `34.151.222.244`. Conferir na VM (sem depender do `dig`, que pode não estar instalado):
 
 ```bash
-dig +short app-predicaolesaomamaria.patients2python.com.br
+curl -s "https://dns.google/resolve?name=app-predicaolesaomamaria.patients2python.com.br&type=A" | grep -o '"TTL":[0-9]*,"data":"[^"]*"'
 ```
-Saída esperada: `34.151.222.244`. Então, na VM:
+Saída esperada: `"data":"34.151.222.244"`. Depois, certificado e HTTPS:
 ```bash
-sudo journalctl -u caddy -f
+curl -sS -o /dev/null -w "%{http_code} %{ssl_verify_result}\n" --resolve app-predicaolesaomamaria.patients2python.com.br:443:127.0.0.1 https://app-predicaolesaomamaria.patients2python.com.br/ ; sudo journalctl -u caddy --since "-5min" --no-pager | grep -iE "obtained|error" | tail -4
 ```
-Esperar a linha de certificado obtido (`certificate obtained successfully`) e abrir `https://app-predicaolesaomamaria.patients2python.com.br`. Conferir a predição (48,7%) e trocar um fator (o resultado muda na hora; se não mudar, o WebSocket não passou).
+Saída esperada: `200 0` e `certificate obtained successfully` (de 1 a 3 minutos depois da troca; para forçar nova tentativa, `sudo systemctl reload caddy`). Então abrir `https://app-predicaolesaomamaria.patients2python.com.br`, conferir a predição (48,7%) e marcar "História familiar de CA de mama" (44,3% na hora; se não mudar, o WebSocket não passou).
 
-### 9. Desligar o app antigo (só depois do passo 8 funcionar)
+Feito em 2026-12-01: DNS trocado às 12h42 (horário de Brasília), certificado emitido às 12h44, conferido no navegador pelo Greg.
 
-Na VM de Iowa `instance-20250820-172849`:
-```bash
-sudo systemctl disable --now streamlit-mamario
-```
-Não mexer em mais nada nessa VM (nginx, certbot e outros serviços continuam como estão).
+### 9. App antigo em Iowa
+
+Decisão do Greg (2026-12-01): o `streamlit-mamario` continua ligado na VM de Iowa `instance-20250820-172849`. A VM inteira será desligada quando todos os apps tiverem migrado para a vm-apps-sp. Até lá, não mexer em nada nela.
 
 ## Volta (rollback)
 
-1. Na VM de Iowa: `sudo systemctl enable --now streamlit-mamario`.
-2. No DNS, apontar o registro A de volta para a VM de Iowa.
+1. No DNS, apontar o registro A de volta para a VM de Iowa (`34.44.69.13`). Com o TTL em 300 s, vale em cerca de 5 minutos.
+2. Se o serviço antigo já tiver sido desligado: na VM de Iowa, `sudo systemctl enable --now streamlit-mamario`.
 3. Na vm-apps-sp, se quiser liberar memória: `cd ~/app/demo_predicao_risco_mamario/deploy && docker compose down`.
 
 ## Atualizar o app
